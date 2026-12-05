@@ -12844,6 +12844,17 @@
     "timeline_order": 1048
   },
   {
+    "title": "Spider-Man: Brand New Day (Re-release)",
+    "release_date": "2026-12-04",
+    "runtime": 7,
+    "type": "Marvel Studios",
+    "id": "spider_man_bnd_rerelease",
+    "canon": true,
+    "multiverse": 0,
+    "sacred_timeline": 1050,
+    "timeline_order": 1050
+  },
+  {
     "title": "And the Sea Shall Give Up Its Dead",
     "release_date": "1994-09-24",
     "runtime": 23,
