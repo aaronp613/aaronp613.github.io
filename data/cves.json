@@ -18,6 +18,16 @@
     "impact": "Processing a maliciously crafted text message may lead to application denial of service."
   },
   {
+    "title": "Apple Partner Dashboard Access Control Issue",
+    "fixed": [
+      {
+        "label": "November 2026",
+        "url": "https://support.apple.com/en-us/102774#:~:text=Aaditya%20banwari-,Aaron%20Perris%20(%40aaronp613),-Abhinav%20PS"
+      }
+    ],
+    "impact": "Accounts without permission could view a restricted dashboard."
+  },
+  {
     "title": "Internal Files Published",
     "fixed": [
       {
