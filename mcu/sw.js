@@ -1,10 +1,11 @@
-const CACHE_VERSION = "mcu-viewing-order-v16";
+const CACHE_VERSION = "mcu-viewing-order-v17";
 const APP_SHELL = [
   "/mcu/",
   "/mcu/index.html",
   "/mcu/style.css",
   "/mcu/nav.js",
-  "/mcu/script.js",
+  "/mcu/share-progress.js",
+  "/mcu/script.js?v=share-1",
   "/mcu/mcu.json",
   "/mcu/upcoming/",
   "/mcu/upcoming/index.html",

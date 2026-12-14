@@ -582,7 +582,9 @@ body.dark .announcement-banner {
   transition: opacity 0.15s ease;
 }
 
-.shared-progress-btn:hover {
+.shared-progress-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.shared-progress-btn:hover:not(:disabled) {
   opacity: 0.85;
 }
 
@@ -2528,7 +2530,9 @@ body.dark .group-watched-badge.is-complete { color: #4ade80; }
   transition: opacity 0.15s ease, transform 0.15s ease;
 }
 
-.progress-modal-btn:hover {
+.progress-modal-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.progress-modal-btn:hover:not(:disabled) {
   opacity: 0.88;
   transform: translateY(-1px);
 }

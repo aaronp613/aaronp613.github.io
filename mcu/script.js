@@ -4,7 +4,7 @@ let sortDirection = "asc";
 let viewMode = "comfortable";
 let sharedView = null; // { code, ids: Set<string> } when viewing someone else's shared progress
 let pendingSharedCode = null;
-let pendingSharedIds = null;
+let pendingSharedProgress = null;
 let pendingCatchupItem = null;
 let pendingCatchupEpisodes = [];
 let lastEpisodeWatchAction = null; // { id, show, season, time } - used for rapid-click detection
@@ -1802,75 +1802,43 @@ function matchMultiverseHeight() {
 }
 
 // ─── Progress export / import / share ───
-// Share codes are a base64 bitset over fullData: watched flags first, then (only
-// when something is hidden) a second bitset of the same size for hidden items.
-// Codes made before hiding existed have just the first half and still decode.
+const legacyShareMessage = "This older progress code can’t be matched safely to the current catalog. Ask for a new Share link or use an Export Progress backup.";
+
 function encodeProgress() {
-  const size = Math.ceil(fullData.length / 8);
-  const withHidden = hiddenIds.size > 0;
-  const bytes = new Uint8Array(withHidden ? size * 2 : size);
-  fullData.forEach((item, i) => {
-    if (localStorage.getItem(`watched_${item.id}`) === "true") {
-      bytes[Math.floor(i / 8)] |= 1 << (i % 8);
-    }
-    if (withHidden && hiddenIds.has(item.id)) {
-      bytes[size + Math.floor(i / 8)] |= 1 << (i % 8);
-    }
-  });
-  return btoa(String.fromCharCode(...bytes));
+  const watched = new Set(fullData.filter(item => localStorage.getItem(`watched_${item.id}`) === "true").map(item => item.id));
+  const hidden = new Set(fullData.filter(item => hiddenIds.has(item.id)).map(item => item.id));
+  return ShareProgress.encode(watched, hidden);
 }
 
-// The hidden ids carried by a share code, or null for codes that predate hiding.
-function parseHiddenFromCode(code) {
-  let bytes;
-  try {
-    bytes = Uint8Array.from(atob(code.trim()), c => c.charCodeAt(0));
-  } catch {
-    return null;
-  }
-  const size = Math.ceil(fullData.length / 8);
-  if (bytes.length < size * 2) return null;
-  const ids = new Set();
-  fullData.forEach((item, i) => {
-    if ((bytes[size + Math.floor(i / 8)] >> (i % 8)) & 1) ids.add(item.id);
-  });
-  return ids;
-}
-
-function parseProgressCode(code) {
-  let bytes;
-  try {
-    bytes = Uint8Array.from(atob(code.trim()), c => c.charCodeAt(0));
-  } catch {
-    return null;
-  }
-  const ids = new Set();
-  fullData.forEach((item, i) => {
-    const watched = (bytes[Math.floor(i / 8)] >> (i % 8)) & 1;
-    if (watched) ids.add(item.id);
-  });
-  return ids;
+function parseShareProgress(code) {
+  const progress = ShareProgress.decode(code);
+  if (!progress) return null;
+  const known = new Set(fullData.map(item => item.id));
+  return {
+    ids: progress.watched,
+    hidden: progress.hidden,
+    canImport: [...progress.watched, ...progress.hidden].every(id => known.has(id))
+  };
 }
 
 function decodeProgress(code) {
-  const ids = parseProgressCode(code);
-  if (!ids) return false;
+  const progress = parseShareProgress(code);
+  if (!progress?.canImport) return false;
   clearWatchUndo();
   fullData.forEach(item => {
-    if (ids.has(item.id)) {
+    if (progress.ids.has(item.id)) {
       localStorage.setItem(`watched_${item.id}`, "true");
     } else {
       localStorage.removeItem(`watched_${item.id}`);
       setWatchedDate(item.id, "");
     }
   });
-  const hidden = parseHiddenFromCode(code);
-  if (hidden) setHiddenIds(hidden);
+  setHiddenIds(progress.hidden);
   return true;
 }
 
 // Personal backup codes (Export/Import) carry watched dates; the compact
-// bitset codes used for Share links intentionally don't.
+// versioned codes used for Share links intentionally don't.
 function encodeProgressWithDates() {
   const watched = {};
   fullData.forEach(item => {
@@ -1988,6 +1956,7 @@ function updateSharedBanner() {
   if (sharedView) {
     const stats = statsForIds(sharedView.ids, sharedView.hidden);
     document.getElementById("sharedProgressMeta").textContent = `${stats.percent}% complete, ${stats.watchedCount} of ${stats.totalCount} titles`;
+    document.getElementById("sharedProgressImportBtn").disabled = !sharedView.canImport;
   }
 }
 
@@ -1999,9 +1968,9 @@ function exitSharedView({ stripParam = true } = {}) {
   updateSharedBanner();
 }
 
-function enterSharedView(code, ids) {
+function enterSharedView(code, progress) {
   clearWatchUndo();
-  sharedView = { code, ids, hidden: parseHiddenFromCode(code) };
+  sharedView = { code, ...progress };
   if (selectMode) { selectMode = false; selectedIds.clear(); document.body.classList.remove("select-mode"); updateSelectionBar(); }
   sessionStorage.setItem(`progress_view_${code}`, "1");
   updateSharedBanner();
@@ -2009,17 +1978,26 @@ function enterSharedView(code, ids) {
 }
 
 function importSharedProgress(code) {
-  decodeProgress(code);
+  if (!decodeProgress(code)) return;
   exitSharedView({ stripParam: true });
   renderList(filteredData());
 }
 
-function openSharedProgressModal(code, ids) {
+function openSharedProgressModal(code, progress) {
   pendingSharedCode = code;
-  pendingSharedIds = ids;
-  const stats = statsForIds(ids, parseHiddenFromCode(code));
-  document.getElementById("sharedProgressDesc").textContent =
-    `This link contains someone's watch progress - ${stats.percent}% complete (${stats.watchedCount} of ${stats.totalCount} titles watched). You can view it without touching your own progress, or import it to overwrite what you have now.`;
+  pendingSharedProgress = progress;
+  const description = document.getElementById("sharedProgressDesc");
+  document.getElementById("viewSharedBtn").disabled = !progress;
+  document.getElementById("importSharedBtn").disabled = !progress?.canImport;
+  if (!progress) {
+    description.textContent = ShareProgress.isLegacy(code) ? legacyShareMessage : "This Share link is invalid or uses an unsupported format.";
+  } else {
+    const stats = statsForIds(progress.ids, progress.hidden);
+    description.textContent = `This link contains someone's watch progress - ${stats.percent}% complete (${stats.watchedCount} of ${stats.totalCount} titles watched).`;
+    description.textContent += progress.canImport
+      ? " You can view it without touching your own progress, or import it to overwrite what you have now."
+      : " Some titles are missing from this catalog. You can view the available titles, but can’t import this link.";
+  }
   openProgressModal("shared");
 }
 
@@ -2028,18 +2006,13 @@ function handleSharedProgressParam() {
   const code = params.get("progress");
   if (!code) return;
 
-  const ids = parseProgressCode(code);
-  if (!ids) {
-    stripProgressParam();
+  const progress = parseShareProgress(code);
+  if (progress && sessionStorage.getItem(`progress_view_${code}`) === "1") {
+    enterSharedView(code, progress);
     return;
   }
 
-  if (sessionStorage.getItem(`progress_view_${code}`) === "1") {
-    enterSharedView(code, ids);
-    return;
-  }
-
-  openSharedProgressModal(code, ids);
+  openSharedProgressModal(code, progress);
 }
 
 function openProgressModal(mode) {
@@ -2073,7 +2046,9 @@ function openProgressModal(mode) {
   if (mode === "export") {
     document.getElementById("progressCode").value = encodeProgressWithDates();
   } else if (mode === "import") {
-    document.getElementById("importCode").value = "";
+    const input = document.getElementById("importCode");
+    input.value = "";
+    input.setCustomValidity("");
   }
 
   modal.classList.remove("hidden");
@@ -2087,7 +2062,7 @@ function closeProgressModal() {
     stripProgressParam();
   }
   pendingSharedCode = null;
-  pendingSharedIds = null;
+  pendingSharedProgress = null;
   pendingCatchupItem = null;
   pendingCatchupEpisodes = [];
   startWatchUndoTimer();
@@ -2158,12 +2133,12 @@ document.getElementById("confirmResetBtn")?.addEventListener("click", () => {
 });
 
 document.getElementById("viewSharedBtn")?.addEventListener("click", () => {
-  if (pendingSharedCode) enterSharedView(pendingSharedCode, pendingSharedIds);
+  if (pendingSharedProgress) enterSharedView(pendingSharedCode, pendingSharedProgress);
   closeProgressModal();
 });
 
 document.getElementById("importSharedBtn")?.addEventListener("click", () => {
-  if (pendingSharedCode) importSharedProgress(pendingSharedCode);
+  if (pendingSharedProgress?.canImport) importSharedProgress(pendingSharedCode);
   closeProgressModal();
 });
 
@@ -2189,13 +2164,16 @@ document.getElementById("copyLinkBtn")?.addEventListener("click", () => {
   });
 });
 
+document.getElementById("importCode")?.addEventListener("input", event => event.target.setCustomValidity(""));
 document.getElementById("applyCodeBtn")?.addEventListener("click", () => {
-  const code = document.getElementById("importCode").value;
-  // Try the newer dates-aware format first, then fall back to the old
-  // bitset-only format for codes exported before watched dates existed.
+  const input = document.getElementById("importCode");
+  const code = input.value;
   if (!decodeProgressWithDates(code) && !decodeProgress(code)) {
-    document.getElementById("importCode").setCustomValidity("Invalid code");
-    document.getElementById("importCode").reportValidity();
+    const message = ShareProgress.isLegacy(code) ? legacyShareMessage
+      : parseShareProgress(code) ? "This code includes titles missing from the current catalog."
+      : "Invalid progress code";
+    input.setCustomValidity(message);
+    input.reportValidity();
     return;
   }
   exitSharedView();

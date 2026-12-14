@@ -127,7 +127,7 @@ test.describe("mcu tracker", () => {
     await page.reload();
     await expect(page.locator("#hiddenItemsBtn")).toBeVisible();
 
-    // Share link round trip, plus a legacy code without a hidden half still decodes.
+    // The versioned Share code also restores the hidden selection.
     await page.evaluate(() => { localStorage.clear(); });
     await page.reload();
     expect(await page.evaluate(c => decodeProgress(c), share)).toBe(true);
@@ -137,7 +137,68 @@ test.describe("mcu tracker", () => {
       const size = Math.ceil(fullData.length / 8);
       return btoa(String.fromCharCode(...new Uint8Array(size)));
     });
-    expect(await page.evaluate(c => parseHiddenFromCode(c), legacy)).toBeNull();
+    await page.goto(`/mcu/?progress=${encodeURIComponent(legacy)}`);
+    await expect(page.locator("#sharedProgressDesc")).toContainText("older progress code");
+    await expect(page.locator("#viewSharedBtn")).toBeDisabled();
+    await expect(page.locator("#importSharedBtn")).toBeDisabled();
+    expect(await page.evaluate(c => decodeProgress(c), legacy)).toBe(false);
+  });
+
+  test("Share button preserves IDs across catalog changes without touching View Only progress", async ({ page, context }) => {
+    const errors = trackErrors(page);
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const watched = "iron_man_tas_s1_e1";
+    const hidden = "iron_man_tas_s1_e2";
+    const newId = "future_test_title";
+    const catalog = await page.evaluate(() => fullData);
+    const fixture = { ...catalog[0], id: newId, title: "Future test title" };
+    await page.route("**/mcu/mcu.json", route => route.fulfill({ json: [...catalog, fixture] }));
+    await page.evaluate(({ watched, hidden, newId }) => {
+      localStorage.setItem("watched_" + watched, "true");
+      localStorage.setItem("watched_" + newId, "true");
+      localStorage.setItem("hidden_ids", JSON.stringify([hidden]));
+    }, { watched, hidden, newId });
+    await page.reload();
+    await expect(page.locator("#list .mcu-card").first()).toBeVisible();
+    await page.locator("#shareProgressBtn").click();
+    await expect(page.locator("#shareTooltip")).toHaveText("Link copied!");
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    expect(new URL(link).searchParams.get("progress")).toMatch(/^mcu1\./);
+    expect(link.length).toBeLessThan(480);
+
+    // The recipient has their own progress and a differently ordered catalog.
+    await page.evaluate(hidden => {
+      localStorage.clear();
+      localStorage.setItem("watched_" + hidden, "true");
+    }, hidden);
+    await page.unroute("**/mcu/mcu.json");
+    await page.route("**/mcu/mcu.json", route => route.fulfill({ json: [fixture, ...catalog.slice().reverse()] }));
+    await page.goto(link);
+    await expect(page.locator("#viewSharedBtn")).toBeEnabled();
+    await page.locator("#viewSharedBtn").click();
+    await expect(page.locator("#sharedProgressBanner")).toBeVisible();
+    expect(await page.evaluate(({ watched, hidden, newId }) =>
+      sharedView.ids.has(watched) && sharedView.ids.has(newId) && sharedView.hidden.has(hidden)
+      && localStorage.getItem("watched_" + hidden) === "true"
+      && localStorage.getItem("watched_" + watched) === null,
+    { watched, hidden, newId })).toBe(true);
+
+    await page.reload();
+    await page.locator("#sharedProgressImportBtn").click();
+    expect(await page.evaluate(({ watched, hidden, newId }) => [
+      localStorage.getItem("watched_" + watched),
+      localStorage.getItem("watched_" + newId),
+      localStorage.getItem("watched_" + hidden),
+      JSON.parse(localStorage.getItem("hidden_ids"))
+    ], { watched, hidden, newId })).toEqual(["true", "true", null, [hidden]]);
+
+    await page.unroute("**/mcu/mcu.json");
+    await page.goto(link);
+    await expect(page.locator("#sharedProgressDesc")).toContainText("Some titles are missing");
+    await expect(page.locator("#importSharedBtn")).toBeDisabled();
+    await page.locator("#viewSharedBtn").click();
+    await expect(page.locator("#sharedProgressImportBtn")).toBeDisabled();
+    expect(errors).toEqual([]);
   });
 
   test("next up marks the next title watched", async ({ page }) => {

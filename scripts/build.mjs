@@ -1,7 +1,7 @@
 // Site build steps. Run from the repository root.
 //
 //   node scripts/build.mjs render    render data/*.json into index.html (commit the result)
-//   node scripts/build.mjs minify    minify mcu/script.js and mcu/style.css in place (CI only)
+//   node scripts/build.mjs minify    minify the MCU JavaScript and CSS in place (CI only)
 //   node scripts/build.mjs releases  bake the latest AppleDB releases into the Hoardware release-alert demo (needs network)
 //   node scripts/build.mjs stamp     set the MCU service worker cache version from a content hash (CI only)
 //   node scripts/build.mjs all       render, releases, minify, stamp (what CI runs before deploying)
@@ -201,7 +201,7 @@ async function releases() {
 }
 
 async function minify() {
-  for (const [entry, loader] of [["mcu/script.js", "js"], ["mcu/style.css", "css"]]) {
+  for (const [entry, loader] of [["mcu/script.js", "js"], ["mcu/share-progress.js", "js"], ["mcu/style.css", "css"]]) {
     const before = read(entry).length;
     const result = await build({
       entryPoints: [entry],
@@ -224,7 +224,7 @@ function stamp() {
   const hash = createHash("sha256");
   for (const url of shell) {
     // Directory URLs ("/mcu/") are served by their index.html, which is listed separately.
-    const file = url.slice(1);
+    const file = url.slice(1).split("?")[0];
     if (!url.endsWith("/") && existsSync(file)) hash.update(file).update(readFileSync(file));
   }
   const version = hash.digest("hex").slice(0, 10);
