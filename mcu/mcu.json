@@ -14253,5 +14253,16 @@
     "episode": 8,
     "sacred_timeline": 835,
     "timeline_order": 65
+  },
+  {
+    "title": "Avengers: Doomsday",
+    "release_date": "2026-12-18",
+    "runtime": 151,
+    "type": "Marvel Studios",
+    "id": "avengers_doomsday",
+    "canon": true,
+    "multiverse": 0,
+    "sacred_timeline": 1051,
+    "timeline_order": 1051
   }
 ]
